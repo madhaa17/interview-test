@@ -4,6 +4,7 @@ import "@testing-library/jest-dom";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { Suspense, useMemo } from "react";
 
@@ -118,6 +119,82 @@ describe("User detail workspace", () => {
 
     await screen.findByText(/Supporting data failed/i);
     expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+
+  it("retries ancillary JSON feeds after Retry is pressed", async () => {
+    const user = userEvent.setup();
+
+    let postFailuresRemaining = 1;
+    let todoFailuresRemaining = 1;
+
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const href = typeof input === "string" ? input : input.toString();
+      if (href.endsWith("/users/1")) return stubJsonResponse(alex);
+
+      if (href.endsWith("/posts")) {
+        if (postFailuresRemaining > 0) {
+          postFailuresRemaining -= 1;
+          return stubJsonResponse(null, { status: 500, ok: false });
+        }
+        return stubJsonResponse(alexPosts);
+      }
+
+      if (href.endsWith("/todos")) {
+        if (todoFailuresRemaining > 0) {
+          todoFailuresRemaining -= 1;
+          return stubJsonResponse(null, { status: 500, ok: false });
+        }
+        return stubJsonResponse(alexTodos);
+      }
+
+      throw new Error(`Unexpected fetch(${href}) inside test`);
+    }) as typeof fetch;
+
+    render(
+      <Providers>
+        <UserDetailPageClient userId={1} />
+      </Providers>,
+    );
+
+    expect(await screen.findByText(/Supporting data failed/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Retry$/i }));
+
+    expect(await screen.findByText(/^Posts$/i)).toBeInTheDocument();
+  });
+
+  it("invites retries when JSONPlaceholder rejects the primary profile payload", async () => {
+    const user = userEvent.setup();
+    let profileAttempts = 0;
+
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const href = typeof input === "string" ? input : input.toString();
+      if (href.endsWith("/users/404")) {
+        return stubJsonResponse(null, { status: 404, ok: false });
+      }
+      if (href.endsWith("/users/1")) {
+        profileAttempts += 1;
+        if (profileAttempts === 1) {
+          return stubJsonResponse(null, { status: 502, ok: false });
+        }
+        return stubJsonResponse(alex);
+      }
+      if (href.endsWith("/posts")) return stubJsonResponse(alexPosts);
+      if (href.endsWith("/todos")) return stubJsonResponse(alexTodos);
+
+      throw new Error(`Unexpected fetch(${href}) inside test`);
+    }) as typeof fetch;
+
+    render(
+      <Providers>
+        <UserDetailPageClient userId={1} />
+      </Providers>,
+    );
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Try again/i }));
+
+    expect(await screen.findByText(alex.name)).toBeInTheDocument();
+    expect(profileAttempts).toBe(2);
   });
 
   it("explains malformed router ids explicitly", () => {

@@ -4,6 +4,7 @@ import "@testing-library/jest-dom";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { Suspense, useMemo } from "react";
 
@@ -13,7 +14,7 @@ import type { JsonPlaceholderPost } from "@/lib/json-placeholder/types";
 import type { JsonPlaceholderTodo } from "@/lib/json-placeholder/types";
 import type { JsonPlaceholderUser } from "@/lib/json-placeholder/types";
 
-const sampleUsers = [
+const sampleUsersSmall = [
   {
     id: 1,
     name: "Alex Alpha",
@@ -54,6 +55,30 @@ const sampleUsers = [
   },
 ] as JsonPlaceholderUser[];
 
+const sampleUsersMany = Array.from({ length: 12 }, (_, i) => {
+  const id = i + 1;
+  const label = `Row ${String(id).padStart(2, "0")}`;
+  return {
+    id,
+    name: label,
+    username: `row-${String(id).padStart(2, "0")}`,
+    email: `row${id}@example.dev`,
+    address: {
+      street: `${id} Plaza`,
+      suite: `${id}a`,
+      city: "Grid City",
+      zipcode: `${20000 + id}`,
+    },
+    phone: `555-${String(id).padStart(2, "0")}`,
+    website: `${id}.pager.dev`,
+    company: {
+      name: `Pager Org ${((id % 3) || 3)}`,
+      catchPhrase: "Stay current",
+      bs: "...",
+    },
+  } as JsonPlaceholderUser;
+});
+
 const samplePosts: JsonPlaceholderPost[] = [
   { userId: 1, id: 1, title: "Hello", body: "post body" },
   { userId: 1, id: 2, title: "World", body: "more" },
@@ -81,11 +106,13 @@ const sampleTodos: JsonPlaceholderTodo[] = [
   },
 ];
 
-function installSuccessfulFetchStub() {
+function installSuccessfulFetchStub(
+  usersPayload: JsonPlaceholderUser[] = sampleUsersSmall,
+) {
   return jest.fn(async (input: RequestInfo | URL) => {
     const href = typeof input === "string" ? input : input.toString();
     let payload: unknown = [];
-    if (href.endsWith("/users")) payload = sampleUsers;
+    if (href.endsWith("/users")) payload = usersPayload;
     else if (href.endsWith("/posts")) payload = samplePosts;
     else if (href.endsWith("/todos")) payload = sampleTodos;
     return stubJsonResponse(payload);
@@ -170,6 +197,43 @@ describe("/users UsersPageClient", () => {
     expect(screen.getByText(/Try again/i)).toBeInTheDocument();
   });
 
+  it("reloads aggregates after acknowledging load failures", async () => {
+    const user = userEvent.setup();
+    let trioFailuresRemaining = 3;
+
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const href = typeof input === "string" ? input : input.toString();
+      const trio =
+        href.endsWith("/users") ||
+        href.endsWith("/posts") ||
+        href.endsWith("/todos");
+
+      if (trio && trioFailuresRemaining > 0) {
+        trioFailuresRemaining -= 1;
+        return stubJsonResponse(null, { status: 500, ok: false });
+      }
+
+      let payload: unknown = [];
+      if (href.endsWith("/users")) payload = sampleUsersSmall;
+      else if (href.endsWith("/posts")) payload = samplePosts;
+      else if (href.endsWith("/todos")) payload = sampleTodos;
+      return stubJsonResponse(payload);
+    }) as typeof fetch;
+
+    render(
+      <Providers>
+        <UsersPageClient />
+      </Providers>,
+    );
+
+    await screen.findByText(/Something went wrong/i);
+
+    await user.click(screen.getByRole("button", { name: /Try again/i }));
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(screen.getAllByText("Alex Alpha").length).toBeGreaterThanOrEqual(1);
+  });
+
   it("shows empty messaging when filters remove everyone from the dataset", async () => {
     globalThis.__TEST_NAV_SEARCH__ =
       `q=${encodeURIComponent("not-found-address@missing.dev")}`;
@@ -200,6 +264,45 @@ describe("/users UsersPageClient", () => {
 
     await screen.findByRole("table");
     expect(screen.queryAllByText("Jordan Beta").length).toBe(0);
+  });
+
+  it("shows the requested page slice from search params", async () => {
+    globalThis.__TEST_NAV_SEARCH__ = "page=2";
+    globalThis.fetch = installSuccessfulFetchStub(
+      sampleUsersMany,
+    ) as typeof fetch;
+
+    render(
+      <Providers>
+        <UsersPageClient />
+      </Providers>,
+    );
+
+    await screen.findByRole("table");
+    expect(screen.getAllByText("Row 06").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryAllByText("Row 01").length).toBe(0);
+  });
+
+  it("clamps out-of-range URLs into the effective page marker", async () => {
+    globalThis.__TEST_NAV_SEARCH__ = "page=50";
+    globalThis.fetch = installSuccessfulFetchStub(
+      sampleUsersMany,
+    ) as typeof fetch;
+
+    render(
+      <Providers>
+        <UsersPageClient />
+      </Providers>,
+    );
+
+    await screen.findByRole("table");
+    await waitFor(() => {
+      expect(globalThis.__TEST_NAV_SEARCH__).toContain("page=3");
+    });
+
+    expect((await screen.findAllByText(/^Row 12$/)).length).toBeGreaterThanOrEqual(
+      1,
+    );
   });
 
   it("orders rows descending by name via search params", async () => {
