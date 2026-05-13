@@ -40,8 +40,9 @@ function UsersListInner() {
       onSearchDraftChange={ws.scheduleSearchInput}
       onSortChange={ws.setSort}
       onActivityChange={ws.setActivity}
-      visibleRows={ws.visibleRows}
-      enrichedCount={ws.enriched.length}
+      onPageChange={ws.setPage}
+      paginatedRows={ws.paginatedRows}
+      pagination={ws.pagination}
       profileHrefFor={ws.profileHref}
       onNavigateToProfile={ws.goToProfile}
     />

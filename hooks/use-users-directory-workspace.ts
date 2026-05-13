@@ -17,11 +17,15 @@ import {
   serializeUsersListQuery,
   type UsersListQuery,
 } from "@/lib/users/list-params";
+import type { PaginationWindow } from "@/lib/users/paginate-users";
+import { paginateRows } from "@/lib/users/paginate-users";
 import { profileHrefPreservingFilters } from "@/lib/users/navigation-links";
 
 import { jqKeys } from "@/components/users/query-keys";
 
 const SEARCH_COMMIT_MS = 320;
+
+export type UsersPaginationState = Omit<PaginationWindow<EnrichedUser>, "slice">;
 
 export type UsersDirectoryWorkspace = {
   readonly listQuery: UsersListQuery;
@@ -29,11 +33,16 @@ export type UsersDirectoryWorkspace = {
   readonly scheduleSearchInput: (value: string) => void;
   readonly setSort: (sort: ListSort) => void;
   readonly setActivity: (activity: ActivityFilter) => void;
+  readonly setPage: (page: number) => void;
   readonly profileHref: (userId: number) => string;
   readonly goToProfile: (href: string) => void;
 
   readonly enriched: EnrichedUser[];
-  readonly visibleRows: EnrichedUser[];
+  /** Full row set matching filters (pre-pagination). */
+  readonly filteredRows: EnrichedUser[];
+  /** Rows for current page slice. */
+  readonly paginatedRows: EnrichedUser[];
+  readonly pagination: UsersPaginationState;
 
   readonly isInitialLoad: boolean;
   readonly loadError: Error | unknown | null;
@@ -41,29 +50,46 @@ export type UsersDirectoryWorkspace = {
   readonly retryAllQueries: () => Promise<unknown>;
 };
 
-/** Data, URL sync, and navigation for the users directory. No JSX. */
+/** Data, URL sync, navigation, and paging for `/users`. No JSX. */
 export function useUsersDirectoryWorkspace(): UsersDirectoryWorkspace {
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const searchSnapshot = searchParams.toString();
 
   const listQuery = useMemo(
-    () => parseUsersListSearchParams(searchParams),
-    [searchParams],
+    () =>
+      parseUsersListSearchParams(
+        new URLSearchParams(searchSnapshot),
+      ),
+    [searchSnapshot],
   );
 
-  const replaceListUrl = useCallback(
-    (patch: Partial<Pick<UsersListQuery, "q" | "sort" | "activity">>) => {
+  const replaceQuery = useCallback(
+    (patch: Partial<UsersListQuery>) => {
+      const filtersDirty =
+        "q" in patch || "sort" in patch || "activity" in patch;
+
       const merged: UsersListQuery = {
-        q: patch.q ?? listQuery.q,
-        sort: patch.sort ?? listQuery.sort,
-        activity: patch.activity ?? listQuery.activity,
+        q: patch.q !== undefined ? patch.q : listQuery.q,
+        sort: patch.sort !== undefined ? patch.sort : listQuery.sort,
+        activity:
+          patch.activity !== undefined ? patch.activity : listQuery.activity,
+        page: filtersDirty ? 1 : patch.page ?? listQuery.page,
       };
+
       const qs = serializeUsersListQuery(merged).toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [listQuery.activity, listQuery.q, listQuery.sort, pathname, router],
+    [
+      listQuery.activity,
+      listQuery.page,
+      listQuery.q,
+      listQuery.sort,
+      pathname,
+      router,
+    ],
   );
 
   const [searchDraft, setSearchDraft] = useState(listQuery.q);
@@ -81,20 +107,25 @@ export function useUsersDirectoryWorkspace(): UsersDirectoryWorkspace {
       setSearchDraft(value);
       if (debounceRef.current) clearTimeout(debounceRef.current);
       debounceRef.current = setTimeout(() => {
-        replaceListUrl({ q: value });
+        replaceQuery({ q: value });
       }, SEARCH_COMMIT_MS);
     },
-    [replaceListUrl],
+    [replaceQuery],
   );
 
-  const setSort = useCallback(
-    (sort: ListSort) => replaceListUrl({ sort }),
-    [replaceListUrl],
-  );
+  const setSort = useCallback((sort: ListSort) => {
+    replaceQuery({ sort });
+  }, [replaceQuery]);
 
-  const setActivity = useCallback(
-    (activity: ActivityFilter) => replaceListUrl({ activity }),
-    [replaceListUrl],
+  const setActivity = useCallback((activity: ActivityFilter) => {
+    replaceQuery({ activity });
+  }, [replaceQuery]);
+
+  const setPage = useCallback(
+    (page: number) => {
+      replaceQuery({ page });
+    },
+    [replaceQuery],
   );
 
   const profileHref = useCallback(
@@ -134,10 +165,30 @@ export function useUsersDirectoryWorkspace(): UsersDirectoryWorkspace {
     return enrichUsers(usersQuery.data, postsQuery.data, todosQuery.data);
   }, [usersQuery.data, postsQuery.data, todosQuery.data]);
 
-  const visibleRows = useMemo(
+  const filteredRows = useMemo(
     () => applyListQuery(enriched, listQuery),
     [enriched, listQuery],
   );
+
+  const pagination = useMemo(
+    () => paginateRows(filteredRows, listQuery.page),
+    [filteredRows, listQuery.page],
+  );
+
+  const { slice: paginatedRows, ...paginationState } = pagination;
+
+  useEffect(() => {
+    if (pendingAny || filteredRows.length === 0) return;
+    if (paginationState.effectivePage !== listQuery.page) {
+      replaceQuery({ page: paginationState.effectivePage });
+    }
+  }, [
+    filteredRows.length,
+    listQuery.page,
+    paginationState.effectivePage,
+    pendingAny,
+    replaceQuery,
+  ]);
 
   const isInitialLoad = pendingAny && enriched.length === 0;
 
@@ -155,10 +206,13 @@ export function useUsersDirectoryWorkspace(): UsersDirectoryWorkspace {
     scheduleSearchInput,
     setSort,
     setActivity,
+    setPage,
     profileHref,
     goToProfile,
     enriched,
-    visibleRows,
+    filteredRows,
+    paginatedRows,
+    pagination: paginationState,
     isInitialLoad,
     loadError,
     retryAllQueries,

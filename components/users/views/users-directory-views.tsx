@@ -10,6 +10,7 @@ import type {
   ListSort,
 } from "@/lib/json-placeholder/enrichment";
 import type { UsersListQuery } from "@/lib/users/list-params";
+import type { PaginationWindow } from "@/lib/users/paginate-users";
 import { normalizeWebsiteHref } from "@/lib/url/normalize-website-href";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,6 +26,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+} from "@/components/ui/pagination";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -39,6 +45,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export function UsersDirectoryLoadError(props: Readonly<{
   message: string;
@@ -64,14 +72,17 @@ export function UsersDirectoryLoadError(props: Readonly<{
   );
 }
 
+export type UsersPaginationState = Omit<PaginationWindow<EnrichedUser>, "slice">;
+
 export type UsersDirectoryScreenProps = Readonly<{
   listQuery: UsersListQuery;
   searchDraft: string;
   onSearchDraftChange: (value: string) => void;
   onSortChange: (sort: ListSort) => void;
   onActivityChange: (activity: ActivityFilter) => void;
-  visibleRows: EnrichedUser[];
-  enrichedCount: number;
+  onPageChange: (page: number) => void;
+  paginatedRows: EnrichedUser[];
+  pagination: UsersPaginationState;
   profileHrefFor: (userId: number) => string;
   onNavigateToProfile: (href: string) => void;
 }>;
@@ -82,7 +93,11 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
   const sortFieldId = useId();
   const activityFieldId = useId();
 
-  const { listQuery, visibleRows } = props;
+  const {
+    listQuery,
+    paginatedRows,
+    pagination,
+  } = props;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
@@ -91,8 +106,9 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
           Users
         </h1>
         <p className="text-muted-foreground max-w-2xl text-sm">
-          Activity is derived from JSONPlaceholder posts and todos. Filters are
-          kept in the URL so returning from a profile feels consistent.
+          Activity is derived from JSONPlaceholder posts and todos. Filters plus
+          pagination are kept in the URL so bookmarks and back navigation stay
+          stable.
         </p>
       </header>
 
@@ -155,7 +171,7 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
         </div>
       </section>
 
-      {visibleRows.length === 0 ? (
+      {pagination.totalFiltered === 0 ? (
         <Alert>
           <AlertTitle>No users match</AlertTitle>
           <AlertDescription>
@@ -182,7 +198,7 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visibleRows.map((user) => (
+              {paginatedRows.map((user) => (
                 <UsersDirectoryTableRow
                   key={user.id}
                   user={user}
@@ -196,7 +212,7 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
       </div>
 
       <ul className="grid gap-4 md:hidden">
-        {visibleRows.map((user) => {
+        {paginatedRows.map((user) => {
           const href = props.profileHrefFor(user.id);
           const w = normalizeWebsiteHref(user.website);
           return (
@@ -262,9 +278,109 @@ export function UsersDirectoryScreen(props: UsersDirectoryScreenProps) {
         })}
       </ul>
 
-      <p className="text-muted-foreground text-sm" aria-live="polite">
-        Showing {visibleRows.length} of {props.enrichedCount} users
+      <UsersDirectoryPagerFooter
+        pagination={pagination}
+        onPageChange={props.onPageChange}
+      />
+    </div>
+  );
+}
+
+function UsersDirectoryPagerFooter(props: Readonly<{
+  pagination: UsersPaginationState;
+  onPageChange: (page: number) => void;
+}>) {
+  const { pagination, onPageChange } = props;
+  const {
+    effectivePage,
+    totalPages,
+    totalFiltered,
+    pageSize,
+  } = pagination;
+
+  if (totalFiltered <= 0) return null;
+
+  const rangeStart = (effectivePage - 1) * pageSize + 1;
+  const rangeEnd = Math.min(totalFiltered, effectivePage * pageSize);
+  const hasMultiplePages = totalPages > 1;
+  const pageIndexes = Array.from({ length: totalPages }, (_, idx) => idx + 1);
+
+  return (
+    <div
+      className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4"
+      aria-label="Table pagination"
+    >
+      <p
+        className="text-muted-foreground text-center text-sm md:text-left"
+        aria-live="polite"
+      >
+        <span className="tabular-nums">
+          {rangeStart}–{rangeEnd}
+        </span>
+        {" of "}
+        <span className="tabular-nums">{totalFiltered}</span>
+        {hasMultiplePages ? (
+          <>
+            {" · "}
+            <span className="tabular-nums">
+              {effectivePage}/{totalPages}
+            </span>
+          </>
+        ) : null}
       </p>
+
+      {hasMultiplePages ? (
+        <Pagination className="mx-0 w-full justify-center md:w-auto md:max-w-none md:flex-none md:justify-end">
+          <PaginationContent className="flex flex-wrap items-center justify-center gap-2 md:justify-end">
+            <PaginationItem>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1"
+                aria-label="Go to previous page"
+                disabled={effectivePage <= 1}
+                onClick={() => onPageChange(effectivePage - 1)}
+              >
+                <ChevronLeft className="size-4" />
+                Prev
+              </Button>
+            </PaginationItem>
+            {pageIndexes.map((page) => (
+              <PaginationItem key={page}>
+                <Button
+                  type="button"
+                  size="sm"
+                  aria-label={`Page ${page}`}
+                  aria-current={effectivePage === page ? "page" : undefined}
+                  variant={effectivePage === page ? "default" : "ghost"}
+                  className={cn(
+                    "min-w-9 px-2 tabular-nums",
+                    effectivePage === page && "pointer-events-none shadow-xs",
+                  )}
+                  onClick={() => onPageChange(page)}
+                >
+                  {page}
+                </Button>
+              </PaginationItem>
+            ))}
+            <PaginationItem>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1"
+                aria-label="Go to next page"
+                disabled={effectivePage >= totalPages}
+                onClick={() => onPageChange(effectivePage + 1)}
+              >
+                Next
+                <ChevronRight className="size-4" />
+              </Button>
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      ) : null}
     </div>
   );
 }

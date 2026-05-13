@@ -16,13 +16,22 @@ export type UsersListQuery = {
   q: string;
   sort: ListSort;
   activity: ActivityFilter;
+  /** One-based UI page (URL `page`). */
+  page: number;
 };
 
 export const DEFAULT_USERS_LIST_QUERY: UsersListQuery = {
   q: "",
   sort: "name-asc",
   activity: "all",
+  page: 1,
 };
+
+function parsePositiveInt(raw: string | null, fallback: number): number {
+  if (!raw?.trim()) return fallback;
+  const n = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(n) && n >= 1 ? n : fallback;
+}
 
 export function parseUsersListSearchParams(
   input: Pick<URLSearchParams, "get">,
@@ -39,6 +48,7 @@ export function parseUsersListSearchParams(
     activity: ACTIVITY_VALUES.has(rawActivity as ActivityFilter)
       ? (rawActivity as ActivityFilter)
       : "all",
+    page: parsePositiveInt(input.get("page"), 1),
   };
 }
 
@@ -48,6 +58,7 @@ export function serializeUsersListQuery(query: UsersListQuery): URLSearchParams 
   if (q) params.set("q", q);
   if (query.sort !== "name-asc") params.set("sort", query.sort);
   if (query.activity !== "all") params.set("activity", query.activity);
+  if (query.page !== 1) params.set("page", String(query.page));
   return params;
 }
 
