@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, ChevronLeft } from "lucide-react";
 import Link from "next/link";
 
 import type {
@@ -24,7 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function UserDetailSkeleton() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
       <Skeleton className="h-9 w-full max-w-sm" />
       <Skeleton className="h-[320px] w-full" />
       <Skeleton className="h-48 w-full" />
@@ -37,7 +38,7 @@ export function UserDetailMissingNotice(props: Readonly<{
   attemptedId: number;
 }>) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-12">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-12 sm:px-6">
       <Alert variant="destructive">
         <AlertTitle>User not found</AlertTitle>
         <AlertDescription>
@@ -46,7 +47,13 @@ export function UserDetailMissingNotice(props: Readonly<{
         </AlertDescription>
       </Alert>
       <Button variant="outline" size="lg" className="w-fit min-h-11" asChild>
-        <Link href={props.backHref}>← Back to list</Link>
+        <Link
+          href={props.backHref}
+          className="inline-flex items-center gap-1.5"
+        >
+          <ChevronLeft className="size-4 shrink-0" aria-hidden />
+          Back to list
+        </Link>
       </Button>
     </div>
   );
@@ -58,13 +65,19 @@ export function UserDetailRequestFailure(props: Readonly<{
   onRetryDetail: () => void | Promise<unknown>;
 }>) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col px-4 py-8 sm:px-6">
       <Alert variant="destructive">
         <AlertTitle>Error</AlertTitle>
         <AlertDescription>{props.message}</AlertDescription>
       </Alert>
       <Button variant="outline" className="mt-4 self-start" asChild>
-        <Link href={props.backHref}>Back to list</Link>
+        <Link
+          href={props.backHref}
+          className="inline-flex items-center gap-1.5"
+        >
+          <ChevronLeft className="size-4 shrink-0" aria-hidden />
+          Back to list
+        </Link>
       </Button>
       <Button
         type="button"
@@ -111,10 +124,13 @@ export function UserDetailReadyView(props: UserDetailReadyViewProps) {
   const site = normalizeWebsiteHref(user.website);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="outline" size="sm" asChild className="shrink-0">
-          <Link href={backHref}>← Back to list</Link>
+          <Link href={backHref} className="inline-flex items-center gap-1.5">
+            <ChevronLeft className="size-4 shrink-0" aria-hidden />
+            Back to list
+          </Link>
         </Button>
         <Badge variant="secondary" className="shrink-0">
           @{user.username}
@@ -315,13 +331,13 @@ function TodosSection(props: Readonly<{
           )}
         </CardContent>
       </Card>
-      <Card className="border-border/70 opacity-95">
+      <Card className="border-border/70">
         <CardHeader className="border-border/80 border-b">
           <CardTitle className="text-lg">
             Todos · done ({doneTodos.length})
           </CardTitle>
           <CardDescription>
-            Collapsed summaries for completed tasks.
+            Completed tasks — same layout as open, with a clear done state.
           </CardDescription>
         </CardHeader>
         <CardContent className="max-h-64 overflow-auto pt-4">
@@ -334,13 +350,21 @@ function TodosSection(props: Readonly<{
               {doneTodos.slice(0, 8).map((t) => (
                 <li
                   key={t.id}
-                  className="text-muted-foreground text-sm leading-snug line-through decoration-border break-words"
+                  className="border-border/60 bg-muted/30 flex gap-2.5 rounded-md border px-3 py-2 text-sm leading-snug break-words"
                 >
-                  {t.title}
+                  <span
+                    className="text-primary mt-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-primary/35 bg-primary/10"
+                    aria-hidden
+                  >
+                    <CheckIcon className="size-2.5 stroke-[3]" />
+                  </span>
+                  <span className="text-muted-foreground min-w-0 line-through decoration-muted-foreground/60">
+                    {t.title}
+                  </span>
                 </li>
               ))}
               {doneTodos.length > 8 ? (
-                <li className="text-muted-foreground text-xs">
+                <li className="text-muted-foreground px-1 pt-0.5 text-center text-xs">
                   +{doneTodos.length - 8} more completed todos
                 </li>
               ) : null}

@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     default: "Demo workspace · Mampu",
   },
   description:
-    "Next.js sandbox demonstrating user workspaces with JSONPlaceholder data.",
+    "Interview Test for Mampu",
 };
 
 export default function RootLayout(props: Readonly<{ children: React.ReactNode }>) {
